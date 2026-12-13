@@ -1,6 +1,38 @@
-# 멀티모달 긴급도-감정 상태 판별 프로젝트
+# 119 · Multimodal emergency call analysis
 
-- **팀원**: 김민서(팀장), 김상윤(발표자), 이상준, 강지수, 김아람
+Speech and text encoders predict urgency and emotion from Korean emergency calls. This repository contains the original team notebooks and a separate comparison of fusion heads on frozen features.
+
+| Historical experiment | Epochs configured in notebook | Emotion weighted F1 |
+| --- | ---: | ---: |
+| [Baseline · sum](model/baseline.ipynb) | 1 | 0.4468 |
+| [Concatenation with task-specific MLPs](model/concat.ipynb) | 10 | 0.5902 |
+
+The scores come from sections 5.0 and 5.5. The notebooks differ in training duration and prediction heads. The gap cannot be attributed to fusion alone. Section 5.7 also changes the urgency objective.
+
+## Compare fusion heads
+
+[compare_fusion.py](compare_fusion.py) runs a smaller emotion-only experiment with PyTorch on CPU. Both variants use identical classifier shapes, batches, epochs and seeds. The sum variant duplicates the mean vector to preserve the input width. This matches the nominal parameter count but restricts the information available to the classifier.
+
+```sh
+python -m pip install "torch>=2.1"
+python compare_fusion.py
+```
+
+The default synthetic test uses a label based on the difference between two features. It deliberately tests whether order information survives fusion. Its scores do not measure emergency-call performance.
+
+For a real comparison, use a trusted local `.pt` dictionary with `train` and `valid` entries. Each entry is a tuple of aligned text features, audio features (both float tensors of shape N × D) and emotion labels (N int64 class IDs). Keep calls from the same incident in one split and keep all data local.
+
+```sh
+python compare_fusion.py --data paired_features.pt --epochs 10
+```
+
+The script reports validation weighted F1 for three seeds and the sample standard deviation. It does not retrain either encoder or reproduce the original multitask notebooks.
+
+---
+
+## 119 신고 긴급도·감정 예측 실험 기록
+
+- **팀원**: 김민서(팀장), 김성윤(발표자), 이상준, 강지수, 김아람
 - **기간**: 2025년 10월 17일(금) ~ 23일(목)
 - **발표일**: 2025년 10월 24일 
 
@@ -609,18 +641,18 @@ NUM_EPOCHS = 10
 
 ### 8.1 결론
 
-- **최고 성능 모델**: Concat 방식이 감정 분류에서 가장 우수 (Accuracy 0.6075, F1 0.5902)
+- **5.5 실험**: Concat 구성의 감정 분류 결과 (Accuracy 0.6075, F1 0.5902)
 - **긴급도 예측**: 전반적으로 MAE 0.72~0.95 수준으로 난이도 높음 (회귀 문제의 한계)
 - **융합 실험**: roberta 적용 시 감정 분류 성능 향상 (Accuracy 0.6502, F1 0.5995)
 - **파인튜닝 효과**: 상위 2개 레이어 파인튜닝으로 긴급도(0.4317), 감정(0.6001) 모두 개선
-- **모달리티 융합**: Sum 방식보다 Concat 방식이 텍스트-오디오 정보 통합에 효과적
+- **모달리티 융합**: 기록된 Concat 구성에서 더 높은 감정 F1을 관찰했습니다. 학습 횟수와 예측층 차이도 고려해야 합니다.
 
 ### 8.2 해석
 
-**1. Concat > Sum: 모달리티 융합 전략의 결정적 차이**
+**1. Sum과 Concat 실험의 차이**
 - Sum은 서로 다른 특성(텍스트 의미 vs 음성 감정)을 평균화하여 고유 정보 손실
-- Concat은 각 모달리티의 독립적 특징을 보존하여 모델이 선택적으로 학습 가능
-- 실험 결과: Concat 방식이 감정 F1 0.59로 baseline 0.45 대비 32% 향상
+- Concat은 두 벡터를 별도 차원으로 유지합니다.
+- 두 구성의 감정 분류 가중 F1 차이는 +0.1434입니다. 결합 방식만의 효과는 별도 검증이 필요합니다.
 
 2. **부분 Fine-tuning의 효율성**
 - 상위 2개 레이어만 학습해도 urgency 0.43, sentiment 0.60으로 개선
@@ -703,4 +735,3 @@ NUM_EPOCHS = 10
 - **짧은 프로젝트 기간 (1주일)**:
   - Multi-modal & Multi-task라는 복잡한 주제를 1주일 내에 소화해야 했기에, 더 다양한 최신 모델(SOTA)이나 복잡한 앙상블 기법을 시도해보지 못한 아쉬움이 남음.
   - 하지만 제한된 시간 내에 **'데이터 전처리 - 모델링 - 검증'**의 전체 파이프라인을 완주했다는 점에 의의를 둠.
-
