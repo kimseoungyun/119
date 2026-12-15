@@ -3,5 +3,9 @@
 *.wav
 *.tar
 /data/
+/results/
+*.tar.gz
+*.tgz
+*.csv
 __pycache__/
 .ipynb_checkpoints/

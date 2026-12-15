@@ -35,27 +35,38 @@ def check(split):
     return text.float(), audio.float(), target
 
 
+def features(text, audio, mode):
+    # Duplicate the mean to preserve input width and parameter count.
+    if mode == "sum":
+        shared = (text + audio) / 2
+        return torch.cat((shared, shared), dim=1)
+    if mode == "concat":
+        return torch.cat((text, audio), dim=1)
+    raise ValueError(f"Unknown fusion mode: {mode}")
+
+
+def build_model(width, classes):
+    return nn.Sequential(nn.Linear(2 * width, 64), nn.ReLU(), nn.Linear(64, classes))
+
+
+def batches(inputs, labels, batch_size=64):
+    for idx in torch.randperm(len(inputs)).split(batch_size):
+        yield inputs[idx], labels[idx]
+
+
 def run(train, valid, mode, seed, epochs):
     torch.manual_seed(seed)
     width = train[0].shape[1]
     classes = int(train[2].max()) + 1
     if valid[0].shape[1] != width or not torch.isin(valid[2], train[2]).all():
         raise ValueError("Validation dimensions and classes must match training")
-    # Two identical copies of the mean expose only sum information, while
-    # preserving the classifier's input width and parameter count.
-    def features(text, audio):
-        if mode == "sum":
-            shared = (text + audio) / 2
-            return torch.cat((shared, shared), dim=1)
-        return torch.cat((text, audio), dim=1)
-
-    model = nn.Sequential(nn.Linear(2 * width, 64), nn.ReLU(), nn.Linear(64, classes))
+    model = build_model(width, classes)
     opt = torch.optim.AdamW(model.parameters(), lr=0.003)
-    xt, xv = (features(x, y) for x, y, _ in (train, valid))
+    xt, xv = (features(x, y, mode) for x, y, _ in (train, valid))
     for _ in range(epochs):
-        for idx in torch.randperm(len(xt)).split(64):
+        for inputs, labels in batches(xt, train[2]):
             opt.zero_grad()
-            loss = nn.functional.cross_entropy(model(xt[idx]), train[2][idx])
+            loss = nn.functional.cross_entropy(model(inputs), labels)
             loss.backward()
             opt.step()
     with torch.no_grad():
