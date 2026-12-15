@@ -2,6 +2,20 @@
 
 Speech and text encoders predict urgency and emotion from Korean emergency calls. This repository contains the original team notebooks and a separate comparison of fusion heads on frozen features.
 
+## CPU 실험과 검증
+
+[실험 가이드](EXPERIMENTS.md)에서 사건별 분할, CSV/TAR 입력, 단일·공동 학습과 결측 비교 방법을 확인할 수 있습니다. 기본 실행은 CPU 전용이며 OpenVINO나 NPU가 필요하지 않습니다.
+
+```sh
+python -m unittest discover -s tests -v
+python experiment.py --synthetic --epochs 1 --bootstrap 16 --out results/check.json
+python report_calls.py results/check.json results/check.md
+```
+
+Python 3.12와 [CI에 명시된 CPU 의존성](.github/workflows/ci.yml)을 사용합니다. 합성 실행은 코드 검증용입니다. [기존 장치 비교](EXPERIMENTS.md#device-check)에서 합성 입력 92행에 대한 두 과제의 예측 클래스는 두 모델 모두 PyTorch와 일치했습니다. 이 배치에서는 OpenVINO CPU가 NPU보다 빨랐습니다. 실제 신고 분류 성능과 서버 처리량은 확인하지 않았습니다.
+
+## Historical team experiments
+
 | Historical experiment | Epochs configured in notebook | Emotion weighted F1 |
 | --- | ---: | ---: |
 | [Baseline · sum](model/baseline.ipynb) | 1 | 0.4468 |
