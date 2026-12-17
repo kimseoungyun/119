@@ -2,6 +2,12 @@
 
 Speech and text encoders predict urgency and emotion from Korean emergency calls. This repository contains the original team notebooks and a separate comparison of fusion heads on frozen features.
 
+## 동결 인코더와 음성층 가중합
+
+**[RTX 4090 서버에서 시작하기](START_4090.md)** · GitHub 복제, 환경 설치, 인천 데이터 다운로드, B0·B1 학습과 최종 평가 순서
+
+[서버 실행 가이드](SERVER.md)에서 환경 준비, AI Hub JSON·WAV 또는 CSV·TAR 검사, 검증과 체크포인트 평가 명령을 확인할 수 있습니다. B0은 KcELECTRA와 XLS-R 300M 마지막층을 연결합니다. B1은 같은 인코더에서 8층과 24층을 감정·긴급도별로 섞습니다. 두 모델의 실제 신고 성능은 아직 확인하지 않았습니다.
+
 ## CPU 실험과 검증
 
 [실험 가이드](EXPERIMENTS.md)에서 사건별 분할, CSV/TAR 입력, 단일·공동 학습과 결측 비교 방법을 확인할 수 있습니다. 기본 실행은 CPU 전용이며 OpenVINO나 NPU가 필요하지 않습니다.

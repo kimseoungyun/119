@@ -22,7 +22,7 @@ def text_vector(text):
     return vec / max(1., np.linalg.norm(vec))
 
 
-def audio_vector(raw):
+def decode_wav(raw):
     # Mean and standard deviation of 24 log spectrum bands below 4 kHz.
     with wave.open(io.BytesIO(raw), "rb") as wav:
         sr, channels, frames = wav.getframerate(), wav.getnchannels(), wav.getnframes()
@@ -32,6 +32,11 @@ def audio_vector(raw):
         if pcm.size != frames * channels:
             raise ValueError("Truncated WAV")
         signal = pcm.reshape(-1, channels).mean(1) / 32768.
+    return signal, sr
+
+
+def audio_vector(raw):
+    signal, sr = decode_wav(raw)
     width = round(.025 * sr)
     signal = np.pad(signal, (0, max(0, width - len(signal))))
     windows = np.lib.stride_tricks.sliding_window_view(signal, width)[::round(.01 * sr)]
@@ -54,7 +59,7 @@ def paths(row):
     return [x.replace(chr(92), "/").split("/")[-1] for x in items]
 
 
-def prepare(csv_path, tar_path, group_col="incidentId", record_only=False):
+def read_manifest(csv_path, group_col="incidentId", record_only=False):
     with open(csv_path, encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
         fields = set(reader.fieldnames or [])
@@ -72,7 +77,11 @@ def prepare(csv_path, tar_path, group_col="incidentId", record_only=False):
         raise ValueError("Empty CSV")
     if any(None in row or None in row.values() for row in rows):
         raise ValueError("CSV row length does not match header")
-    data = {"features": "char-hash-1024 + log-spectrum-48 v1"}
+    return manifest_rows(rows, group_col, record_only)
+
+
+def manifest_rows(rows, group_col, record_only):
+    data = {}
     for key, col in (("record", "recordId"), ("incident", group_col)):
         if key == "incident" and record_only:
             continue
@@ -80,7 +89,7 @@ def prepare(csv_path, tar_path, group_col="incidentId", record_only=False):
         if not all(values):
             raise ValueError(f"Blank {col}")
         data[key] = [digest(v) for v in values]
-    if "split" in fields:
+    if "split" in rows[0]:
         data["split"] = [r["split"].strip() for r in rows]
     for task, col in (("emotion", "sentiment"), ("urgency", "urgencyLevel")):
         labels = CLASSES[task]
@@ -93,8 +102,10 @@ def prepare(csv_path, tar_path, group_col="incidentId", record_only=False):
             if not name or name in owner:
                 raise ValueError("Duplicate or empty WAV basename in CSV")
             owner[name] = i
-    audio = np.zeros((len(rows), 48), dtype=np.float32)
-    count = np.zeros(len(rows), dtype=int)
+    return rows, data, owner
+
+
+def clips(tar_path, owner):
     seen = set()
     with tarfile.open(tar_path, "r|*") as archive:
         for item in archive:
@@ -104,11 +115,19 @@ def prepare(csv_path, tar_path, group_col="incidentId", record_only=False):
             if name in seen or not item.isfile() or item.size > 128 * 1024**2:
                 raise ValueError("Ambiguous or unsupported WAV member")
             seen.add(name)
-            i = owner[name]
-            audio[i] += audio_vector(archive.extractfile(item).read())
-            count[i] += 1
+            yield owner[name], archive.extractfile(item).read()
     if len(seen) != len(owner):
         raise ValueError(f"{len(owner) - len(seen)} referenced clips missing from archive")
+
+
+def prepare(csv_path, tar_path, group_col="incidentId", record_only=False):
+    rows, data, owner = read_manifest(csv_path, group_col, record_only)
+    data["features"] = "char-hash-1024 + log-spectrum-48 v1"
+    audio = np.zeros((len(rows), 48), dtype=np.float32)
+    count = np.zeros(len(rows), dtype=int)
+    for i, raw in clips(tar_path, owner):
+        audio[i] += audio_vector(raw)
+        count[i] += 1
     data["audio"] = torch.from_numpy(audio / np.maximum(count[:, None], 1)).float()
     data["text"] = torch.from_numpy(np.stack([text_vector(r["text"]) for r in rows]))
     data["mask"] = torch.stack([torch.tensor([bool(r["text"].strip()) for r in rows]),

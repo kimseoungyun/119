@@ -41,16 +41,40 @@ def render(r):
             v = s[f"{model}/{task}/paired"]
             row += [f"{num(v['mean'])} ({num(v['sd'])})", num(v["worst"])]
         lines.append("| " + " | ".join(row + [num(v["high_recall"])]) + " |")
+    layer_runs = [v for v in r["runs"] if v.get("mid_weight") is not None
+                  and v["key"].endswith("/paired")]
+    if layer_runs:
+        if synthetic:
+            lines += ["", "합성 8층은 정답과 독립인 난수다. 이 비교로 실제 두 인코더 층의 유용성을 추정할 수 없다."]
+        support = r["audit"][r["split"]].get("paired_groups")
+        if support:
+            lines += ["", f"평가 클래스별 독립 그룹 수는 감정 {support['emotion']}, 긴급도 {support['urgency']}입니다."]
+            if min(support["emotion"] + support["urgency"]) < 30 or support["urgency"][-1] < 100:
+                lines += ["", "**표본 수가 제안한 최소 점검선에 미달해 개선 판정을 보류합니다.**"]
+        lines += ["", "## 음성층 가중치", "",
+                  "B0은 concat/joint로 24층만 쓴다. B1은 task_mix/joint다. 24층 비중은 1에서 8층 비중을 뺀 값이다.",
+                  "", "| 모델 | 과제 | 시드 | 8층 비중 | 상→하 비율 |", "|---|---|---:|---:|---:|"]
+        for run in r["runs"]:
+            model, task, cond = run["key"].rsplit("/", 2)
+            if cond == "paired" and (run.get("mid_weight") is not None or model == "concat/joint"):
+                lines.append(f"| {model} | {task} | {run['seed']} | {num(run.get('mid_weight') or 0.)} | "
+                             f"{num(run.get('high_to_low'))} |")
     lines += ["", "## 비교별 변화", "",
               f"후보에서 기준을 뺀 값입니다. 구간은 같은 그룹을 {r['bootstrap']}회 쌍체 재표집한 결과입니다. "
               "하락 표시는 평균의 방향만 뜻합니다.", "",
-              "| 기준 → 후보 | 과제 | Δ Macro F1 | 95% 구간 | Δ 상 재현율 | 하락한 지표 |",
-              "|---|---|---:|---|---:|---|"]
+              "필수 클래스가 빠진 재표집은 구간 계산에서 제외한다. 제외율이 5%를 넘으면 해석을 보류한다.",
+              "", "| 기준 → 후보 | 과제 | Δ Macro F1 | 95% 구간 | Δ 상 재현율 | 상 95% 구간 | 제외 | 하락한 지표 |",
+              "|---|---|---:|---|---:|---|---:|---|"]
+    def interval(ci):
+        return f"[{num(ci[0])}, {num(ci[1])}]" if ci else "—"
     for d in r["deltas"]:
         lower = [label for key, label in (("macro", "F1"), ("high_recall", "상 재현율"))
                  if (d[key] or 0) < 0]
+        invalid = d.get("invalid")
+        excluded = "—" if invalid is None else f"{invalid / r['bootstrap']:.1%}"
         lines.append(f"| {d['baseline']} → {d['candidate']} | {d['task']} | {num(d['macro'], True)} | "
-                     f"[{num(d['ci95'][0])}, {num(d['ci95'][1])}] | {num(d['high_recall'], True)} | "
+                     f"{interval(d['ci95'])} | {num(d['high_recall'], True)} | "
+                     f"{interval(d.get('high_ci95'))} | {excluded} | "
                      f"{', '.join(lower) or '—'} |")
     lines += ["", "## 입력 누락", "",
               "hide는 완전 쌍에서 해당 입력을 가린 경우입니다. missing은 처음부터 해당 입력이 없는 별도 표본입니다. "

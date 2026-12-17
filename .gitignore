@@ -4,6 +4,17 @@
 *.tar
 /data/
 /results/
+/models/
+/checkpoints/
+*.safetensors
+pytorch_model*.bin
+/.venv/
+.env
+.env.*
+!.env.example
+/119-private/
+/downloads/
+/prepared/
 *.tar.gz
 *.tgz
 *.csv
