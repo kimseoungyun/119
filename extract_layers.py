@@ -170,6 +170,8 @@ def encode_audio(signal, sr, model):
         x = torch.as_tensor(chunk, dtype=torch.float32, device=model.device)
         x = (x - x.mean()) * (x.var(correction=0) + 1e-7).rsqrt()
         states = model(x[None], output_hidden_states=True).hidden_states
+        if states[8].shape != states[24].shape or not states[24].size(1):
+            raise ValueError("Invalid or unequal audio frame counts")
         for i, layer in enumerate((8, 24)):
             total[i] += states[layer][0].float().sum(0)
         frames += states[24].size(1)
@@ -203,7 +205,7 @@ def extract(rows, data, source, root, device, record_only, scope, widths=(768, 1
         raise ValueError("Missing audio after extraction")
     sums /= frames.clamp_min(1)[:, None, None]
     data["audio_mid"], data["audio"] = sums[:, 0].contiguous(), sums[:, 1].contiguous()
-    data["features"] = dict(ids=MODELS, layers=[8, 24], scope=scope, sample_rate=RATE,
+    data["features"] = dict(pipeline="caller-layers-v1", ids=MODELS, layers=[8, 24], scope=scope, sample_rate=RATE,
                             versions={p: version(p) for p in ("torch", "numpy", "scipy", "transformers")},
                             token_limit=128, chunk_samples=MAX_SAMPLES, device=device,
                             models={k: provenance(root / k) for k in MODELS})

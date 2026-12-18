@@ -113,6 +113,21 @@ class EncoderTests(unittest.TestCase):
                 conv_dim=(8,)*7, num_conv_pos_embedding_groups=2, num_conv_pos_embeddings=8,
                 feat_extract_norm="layer", do_stable_layer_norm=True, mask_time_prob=0.)).eval()
             wav.save_pretrained(root/"audio")
+            wav.requires_grad_(False)
+            for length in (159999, 160000, 160001):
+                wave_in = np.sin(np.arange(length)*.011)
+                pooled, frames = encode_audio(wave_in, 16000, wav)
+                pieces = [wave_in] if length <= 160000 else [wave_in[:80001], wave_in[80001:]]
+                expected = []
+                for piece in pieces:
+                    x = torch.tensor(piece, dtype=torch.float32)
+                    x = (x-x.mean())*(x.var(correction=0)+1e-7).rsqrt()
+                    states = wav(x[None], output_hidden_states=True).hidden_states
+                    expected.append(torch.stack([states[k][0] for k in (8, 24)]))
+                self.assertEqual(frames, sum(1+(len(p)-400)//320 for p in pieces))
+                torch.testing.assert_close(pooled/frames, torch.cat(expected, dim=1).mean(1))
+            with self.assertRaisesRegex(ValueError, "shorter"):
+                encode_audio(wave_in[:399], 16000, wav)
             signal = np.sin(np.arange(1600)*.1)
             pooled, frames = encode_audio(signal, 16000, wav)
             x = torch.tensor(signal, dtype=torch.float32)
@@ -144,7 +159,13 @@ class EncoderTests(unittest.TestCase):
             self.assertNotIn("incident", rec_data)
             self.assertTrue(all(row["text"] == "가" for row in rows))
             validate_manifest(rows, d, owner, False)
-            extract(rows, d, source, root, "cpu", False, "caller", widths=(8, 8))
+            clips = list(source)
+            extra = np.cos(np.arange(4800)*.02)
+            clips.append((0, extra, 16000))
+            parts = [encode_audio(x, sr, wav) for i, x, sr in clips if i == 0]
+            expected = sum(p for p, _ in parts) / sum(n for _, n in parts)
+            extract(rows, d, clips, root, "cpu", False, "caller", widths=(8, 8))
+            torch.testing.assert_close(torch.stack([d["audio_mid"][0], d["audio"][0]]), expected)
             self.assertEqual(d["audio"].shape, (12, 8))
             self.assertFalse(torch.equal(d["audio"], d["audio_mid"]))
             self.assertEqual(study(d, [7], 1, 8, suite="pair")["fits"], 2)

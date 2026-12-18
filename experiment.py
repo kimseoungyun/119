@@ -156,6 +156,10 @@ def cluster_interval(left, right, y, groups, classes, repeats, details=False):
 def study(data, seeds, epochs, repeats, split="valid", allow_record=False, suite="legacy",
           save_dir=None, load_dir=None):
     configs = plan(suite)
+    features = data.get("features")
+    if suite != "legacy" and isinstance(features, dict) and features.get("layers") != [8, 24]:
+        raise ValueError("Expected cached layers [8, 24]")
+    feature_digest = digest(json.dumps(features, sort_keys=True, allow_nan=False))
     if suite != "legacy" and "audio_mid" not in data:
         raise ValueError("Use extract_layers.py to prepare audio_mid and audio")
     if save_dir and load_dir:
@@ -196,7 +200,7 @@ def study(data, seeds, epochs, repeats, split="valid", allow_record=False, suite
                                 lr=LEARNING_RATE, weight_decay=.01,
                                 dropout_by_mode={m+("+drop" if drop else ""): drop for m, _, drop in configs},
                                 bootstrap_seed=BOOTSTRAP_SEED),
-                  audit=audit, seeds=seeds,
+                  feature_digest=feature_digest, audit=audit, seeds=seeds,
                   epochs=epochs, bootstrap=repeats, labels=CLASSES, runs=[], summary={}, deltas=[])
     preds = {}
     report["fits"] = 0 if load_dir else len(configs) * len(seeds)
@@ -210,9 +214,14 @@ def study(data, seeds, epochs, repeats, split="valid", allow_record=False, suite
             name = f"{mode}{'_drop' if drop else ''}_{'_'.join(tasks)}_{seed}.pt"
             spec = dict(fingerprint=fingerprint, digest=report["input_digest"], dims=dims,
                         seed=seed, mode=mode, tasks=tasks, drop=drop, epochs=epochs, labels=CLASSES)
+            if suite != "legacy":
+                spec.update(feature_digest=feature_digest, batch_size=BATCH_SIZE, lr=LEARNING_RATE,
+                            weight_decay=report["settings"]["weight_decay"])
             if load_dir:
                 state = torch.load(load_dir / name, weights_only=True, map_location="cpu")
-                if state["spec"] != spec or any(
+                if state["spec"] != spec or state["stats"].keys() != stats.keys() or any(
+                    len(state["stats"][k]) != len(stats[k]) for k in stats
+                ) or any(
                     not torch.equal(v, saved) for k in stats for v, saved in zip(stats[k], state["stats"][k])
                 ):
                     raise ValueError("Checkpoint split, features or experiment mismatch")

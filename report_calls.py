@@ -1,6 +1,7 @@
 """Render an aggregate report without exposing call IDs, transcripts or paths."""
 import argparse
 import json
+from statistics import mean
 from pathlib import Path
 
 
@@ -8,6 +9,42 @@ def num(value, delta=False):
     if value is None:
         return "—"
     return format(value, "+.4f" if delta else ".4f")
+
+
+def pair_screen(r):
+    """Screen numbers only. A report cannot verify independence or data rights."""
+    if r["source"] == "SYNTHETIC ONLY" or r["unit"] != "incident":
+        return "보류 (합성 또는 녹취 단위)"
+    features = r.get("features")
+    if (not isinstance(features, dict) or features.get("layers") != [8, 24]
+            or features.get("scope") not in ("caller", "dialogue") or not r.get("feature_digest")
+            or not all(features.get("models", {}).get(k, {}).get("sha256") for k in ("text", "audio"))):
+        return "보류 (추출 출처 부족)"
+    if sorted(r["seeds"]) != [7, 17, 27] or r["epochs"] != 10 or r["bootstrap"] != 2000:
+        return "보류 (실험 조건 불일치)"
+    support = r["audit"][r["split"]].get("paired_groups")
+    if not support or min(support["emotion"] + support["urgency"]) < 30 or support["urgency"][-1] < 100:
+        return "보류 (사건 수 부족)"
+    pair = ("concat/joint", "task_mix/joint")
+    ds = {d["task"]: d for d in r["deltas"] if (d["baseline"], d["candidate"]) == pair}
+    if set(ds) != {"emotion", "urgency"} or any(
+            not d["ci95"] or d["invalid"] > .05 * r["bootstrap"] for d in ds.values()):
+        return "보류 (비교 누락 또는 무효 재표집)"
+    e, u = ds["emotion"], ds["urgency"]
+    if not u["high_ci95"] or u["high_recall"] is None:
+        return "보류 (상 재현율 정보 부족)"
+    if min(e["macro"], u["high_recall"]) < -.01:
+        return "중단 (보호 지표 평균 하락 한도 초과)"
+    rates = [[v["high_to_low"] for v in r["runs"] if v["key"] == m + "/urgency/paired"] for m in pair]
+    if any(len(row) != 3 or None in row for row in rates) or mean(rates[1]) > mean(rates[0]):
+        return "보류 (상→하 비율 확인 필요)"
+    if r["split"] == "valid":
+        passed = u["macro"] >= .01 and sum(v > 0 for v in u["by_seed"]) >= 2
+        return "파일럿 수치 충족, 독립 재검증 필요" if passed else "파일럿 진행 기준 미달"
+    if r["split"] == "test" and r["fits"] == 0 and u["ci95"][0] > 0 and min(
+            e["ci95"][0], u["high_ci95"][0]) >= -.01:
+        return "평가 구간 기준 충족, 독립성·단일 과제·공유형 대조 확인 필요"
+    return "보류 (독립 평가 요건 또는 구간 기준 미달)"
 
 
 def render(r):
@@ -44,6 +81,9 @@ def render(r):
     layer_runs = [v for v in r["runs"] if v.get("mid_weight") is not None
                   and v["key"].endswith("/paired")]
     if layer_runs:
+        lines += ["", f"**B1−B0 수치 점검 · {pair_screen(r)}**",
+                  "", "실제 자료의 출처와 사건 매핑은 미검증 상태이며 자동 채택하지 않습니다.",
+                  "", f"추출 설정 지문 `{r.get('feature_digest', '미기록')}`"]
         if synthetic:
             lines += ["", "합성 8층은 정답과 독립인 난수다. 이 비교로 실제 두 인코더 층의 유용성을 추정할 수 없다."]
         support = r["audit"][r["split"]].get("paired_groups")
