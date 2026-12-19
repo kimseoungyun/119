@@ -8,6 +8,12 @@ Speech and text encoders predict urgency and emotion from Korean emergency calls
 
 [서버 실행 가이드](SERVER.md)에서 환경 준비, AI Hub JSON·WAV 또는 CSV·TAR 검사, 검증과 체크포인트 평가 명령을 확인할 수 있습니다. B0은 KcELECTRA와 XLS-R 300M 마지막층을 연결합니다. B1은 같은 인코더에서 8층과 24층을 감정·긴급도별로 섞습니다. 두 모델의 실제 신고 성능은 아직 확인하지 않았습니다.
 
+### B0와 B1의 비교 조건
+
+두 모델은 같은 사건 분할과 동결 특징을 사용합니다. [특징 추출](extract_layers.py)에서 XLS-R 8층과 24층의 출력 크기를 확인하고, [실험 실행기](experiment.py)는 체크포인트를 다시 읽을 때 특징 출처와 학습 설정을 대조합니다. 이전 캐시의 층 순서나 모델 파일이 달라지면 실행을 멈추고 원인을 확인하세요.
+
+[CPU 회귀 테스트](tests/test_cpu_audit.py)에서는 합성 입력으로 두 모델을 시드 7·17·27에서 총 6회 학습한 뒤, 저장한 체크포인트로 재학습 없이 결과를 재현합니다. [판정 코드](report_calls.py)는 파일럿과 독립 평가를 분리하며 합성 입력과 녹취 단위 분할에서는 개선 판정을 보류합니다. 실데이터 비교 전에는 사건 대응표와 신고자 음성·전사 정렬도 검수해야 합니다.
+
 ## CPU 실험과 검증
 
 [실험 가이드](EXPERIMENTS.md)에서 사건별 분할, CSV/TAR 입력, 단일·공동 학습과 결측 비교 방법을 확인할 수 있습니다. 기본 실행은 CPU 전용이며 OpenVINO나 NPU가 필요하지 않습니다.
