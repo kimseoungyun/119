@@ -14,9 +14,9 @@ Speech and text encoders predict urgency and emotion from Korean emergency calls
 
 [CPU 회귀 테스트](tests/test_cpu_audit.py)에서는 합성 입력으로 두 모델을 시드 7·17·27에서 총 6회 학습한 뒤, 저장한 체크포인트로 재학습 없이 결과를 재현합니다. [판정 코드](report_calls.py)는 파일럿과 독립 평가를 분리하며 합성 입력과 녹취 단위 분할에서는 개선 판정을 보류합니다. 실데이터 비교 전에는 사건 대응표와 신고자 음성·전사 정렬도 검수해야 합니다.
 
-## CPU 실험과 검증
+## 실험과 검증
 
-[실험 가이드](EXPERIMENTS.md)에서 사건별 분할, CSV/TAR 입력, 단일·공동 학습과 결측 비교 방법을 확인할 수 있습니다. 기본 실행은 CPU 전용이며 OpenVINO나 NPU가 필요하지 않습니다.
+[실험 가이드](EXPERIMENTS.md)에서 사건별 분할, CSV/TAR 입력, 단일·공동 학습과 결측 비교 방법을 확인할 수 있습니다.
 
 ```sh
 python -m unittest discover -s tests -v
@@ -24,7 +24,7 @@ python experiment.py --synthetic --epochs 1 --bootstrap 16 --out results/check.j
 python report_calls.py results/check.json results/check.md
 ```
 
-Python 3.12와 [CI에 명시된 CPU 의존성](.github/workflows/ci.yml)을 사용합니다. 합성 실행은 코드 검증용입니다. [기존 장치 비교](EXPERIMENTS.md#device-check)에서 합성 입력 92행에 대한 두 과제의 예측 클래스는 두 모델 모두 PyTorch와 일치했습니다. 이 배치에서는 OpenVINO CPU가 NPU보다 빨랐습니다. 실제 신고 분류 성능과 서버 처리량은 확인하지 않았습니다.
+Python 3.12와 [CI에 명시된 CPU 의존성](.github/workflows/ci.yml)을 사용합니다. 합성 실행은 코드 검증용입니다. 실제 신고 분류 성능과 서버 처리량은 확인하지 않았습니다.
 
 ## Historical team experiments
 
